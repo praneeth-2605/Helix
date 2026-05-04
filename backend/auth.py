@@ -1,48 +1,39 @@
-from pymongo import MongoClient
-from dotenv import load_dotenv
 import os
 import bcrypt
 import jwt
 from datetime import datetime, timedelta
-from database import users_collection
+from database import get_connection
+from dotenv import load_dotenv
 
 load_dotenv()
 
-JWT_SECRET = os.getenv("JWT_SECRET")
+JWT_SECRET = os.getenv("JWT_SECRET", "helix-secret-key")
 
 def create_user(email, password, name):
-    if users_collection.find_one({"email": email}):
+    conn = get_connection()
+    cursor = conn.cursor()
+    existing = cursor.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
+    if existing:
+        conn.close()
         return None, "User already exists"
-
-    hashed = bcrypt.hashpw(
-        password.encode('utf-8'),
-        bcrypt.gensalt()
+    hashed = bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+    cursor.execute(
+        "INSERT INTO users (email, password, name, created_at) VALUES (?, ?, ?, ?)",
+        (email, hashed, name, datetime.now().isoformat())
     )
-
-    user = {
-        "email": email,
-        "password": hashed,
-        "name": name,
-        "created_at": datetime.now(),
-        "diagnoses": []
-    }
-    users_collection.insert_one(user)
-    token = generate_token(email, name)
-    return token, None
+    conn.commit()
+    conn.close()
+    return generate_token(email, name), None
 
 def login_user(email, password):
-    user = users_collection.find_one({"email": email})
+    conn = get_connection()
+    user = conn.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
+    conn.close()
     if not user:
         return None, "User not found"
-
-    if not bcrypt.checkpw(
-        password.encode('utf-8'),
-        user['password']
-    ):
+    if not bcrypt.checkpw(password.encode('utf-8'), user['password'].encode('utf-8')):
         return None, "Wrong password"
-
-    token = generate_token(email, user['name'])
-    return token, None
+    return generate_token(email, user['name']), None
 
 def generate_token(email, name):
     payload = {
@@ -54,11 +45,6 @@ def generate_token(email, name):
 
 def verify_token(token):
     try:
-        payload = jwt.decode(
-            token,
-            JWT_SECRET,
-            algorithms=["HS256"]
-        )
-        return payload
+        return jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
     except:
         return None

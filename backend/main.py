@@ -20,7 +20,7 @@ load_dotenv()
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
 from auth import create_user, login_user, verify_token
-from database import users_collection, diagnoses_collection
+from database import get_connection
 
 app = FastAPI(
     title="Helix API",
